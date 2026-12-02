@@ -142,6 +142,19 @@ public abstract class AbstractWebEndpointIntegrationTests<T extends Configurable
 	}
 
 	@Test
+	void matchAllRemainingPathsSelectorShouldNotUseQueryParameterForPath() {
+		load(MatchAllRemainingEndpointConfiguration.class,
+				(client) -> client.get().uri("/matchallremaining/?selection=one").exchange().expectStatus().isOk()
+						.expectBody().jsonPath("selection").isEqualTo(""));
+	}
+
+	@Test
+	void readOperationWithSelectorShouldNotUseQueryParameterForSelector() {
+		load(TestEndpointConfiguration.class, (client) -> client.get().uri("/test/one?part=two").exchange()
+				.expectStatus().isOk().expectBody().jsonPath("part").isEqualTo("one"));
+	}
+
+	@Test
 	void readOperationWithSingleQueryParameters() {
 		load(QueryEndpointConfiguration.class, (client) -> client.get().uri("/query?one=1&two=2").exchange()
 				.expectStatus().isOk().expectBody().jsonPath("query").isEqualTo("1 2"));

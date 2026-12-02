@@ -21,7 +21,6 @@ import java.nio.charset.StandardCharsets;
 import java.security.Principal;
 import java.util.Collection;
 import java.util.Collections;
-import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.Supplier;
 
@@ -40,10 +39,12 @@ import org.springframework.boot.actuate.endpoint.web.EndpointMediaTypes;
 import org.springframework.boot.actuate.endpoint.web.ExposableWebEndpoint;
 import org.springframework.boot.actuate.endpoint.web.WebEndpointResponse;
 import org.springframework.boot.actuate.endpoint.web.WebOperation;
+import org.springframework.boot.actuate.endpoint.web.WebOperationInvocationArguments;
 import org.springframework.boot.actuate.endpoint.web.WebOperationRequestPredicate;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.server.reactive.ServerHttpRequest;
 import org.springframework.security.access.AccessDecisionVoter;
 import org.springframework.security.access.SecurityConfig;
 import org.springframework.security.access.vote.RoleVoter;
@@ -312,12 +313,6 @@ public abstract class AbstractWebFluxEndpointHandlerMapping extends RequestMappi
 		public Mono<ResponseEntity<Object>> handle(ServerWebExchange exchange, Map<String, String> body) {
 			ApiVersion apiVersion = ApiVersion.fromHttpHeaders(exchange.getRequest().getHeaders());
 			Map<String, Object> arguments = getArguments(exchange, body);
-			String matchAllRemainingPathSegmentsVariable = this.operation.getRequestPredicate()
-					.getMatchAllRemainingPathSegmentsVariable();
-			if (matchAllRemainingPathSegmentsVariable != null) {
-				arguments.put(matchAllRemainingPathSegmentsVariable,
-						tokenizePathSegments((String) arguments.get(matchAllRemainingPathSegmentsVariable)));
-			}
 			return this.securityContextSupplier.get()
 					.map((securityContext) -> new InvocationContext(apiVersion, securityContext, arguments))
 					.flatMap((invocationContext) -> handleResult((Publisher<?>) this.invoker.invoke(invocationContext),
@@ -335,13 +330,19 @@ public abstract class AbstractWebFluxEndpointHandlerMapping extends RequestMappi
 		}
 
 		private Map<String, Object> getArguments(ServerWebExchange exchange, Map<String, String> body) {
-			Map<String, Object> arguments = new LinkedHashMap<>(getTemplateVariables(exchange));
-			if (body != null) {
-				arguments.putAll(body);
-			}
-			exchange.getRequest().getQueryParams()
-					.forEach((name, values) -> arguments.put(name, (values.size() != 1) ? values : values.get(0)));
-			return arguments;
+			ServerHttpRequest request = exchange.getRequest();
+			return WebOperationInvocationArguments.get(this.operation, (invocationArguments) -> {
+				invocationArguments.queryParameters(request.getQueryParams());
+				invocationArguments.pathParameters(getTemplateVariables(exchange));
+				if (request.getMethod() == HttpMethod.POST) {
+					invocationArguments.body(body);
+				}
+				invocationArguments.remainPathSegments((variable) -> getRemainingPathSegments(exchange, variable));
+			});
+		}
+
+		private String[] getRemainingPathSegments(ServerWebExchange exchange, String variable) {
+			return tokenizePathSegments(getTemplateVariables(exchange).get(variable));
 		}
 
 		private Map<String, String> getTemplateVariables(ServerWebExchange exchange) {

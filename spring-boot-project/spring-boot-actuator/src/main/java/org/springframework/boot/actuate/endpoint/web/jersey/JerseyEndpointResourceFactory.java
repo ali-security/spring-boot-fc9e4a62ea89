@@ -51,6 +51,7 @@ import org.springframework.boot.actuate.endpoint.web.ExposableWebEndpoint;
 import org.springframework.boot.actuate.endpoint.web.Link;
 import org.springframework.boot.actuate.endpoint.web.WebEndpointResponse;
 import org.springframework.boot.actuate.endpoint.web.WebOperation;
+import org.springframework.boot.actuate.endpoint.web.WebOperationInvocationArguments;
 import org.springframework.boot.actuate.endpoint.web.WebOperationRequestPredicate;
 import org.springframework.util.AntPathMatcher;
 import org.springframework.util.ClassUtils;
@@ -144,12 +145,7 @@ public class JerseyEndpointResourceFactory {
 
 		@Override
 		public Response apply(ContainerRequestContext data) {
-			Map<String, Object> arguments = new HashMap<>();
-			if (this.readBody) {
-				arguments.putAll(extractBodyArguments(data));
-			}
-			arguments.putAll(extractPathParameters(data));
-			arguments.putAll(extractQueryParameters(data));
+			Map<String, Object> arguments = getArguments(data);
 			try {
 				ApiVersion apiVersion = ApiVersion.fromHttpHeaders(data.getHeaders());
 				JerseySecurityContext securityContext = new JerseySecurityContext(data.getSecurityContext());
@@ -162,21 +158,26 @@ public class JerseyEndpointResourceFactory {
 			}
 		}
 
+		private Map<String, Object> getArguments(ContainerRequestContext requestContext) {
+			return WebOperationInvocationArguments.get(this.operation, (arguments) -> {
+				Map<String, Object> pathParameters = extract(requestContext.getUriInfo().getPathParameters());
+				arguments.queryParameters(extractQueryParameters(requestContext));
+				arguments.pathParameters(pathParameters);
+				if (this.readBody && HttpMethod.POST.equals(requestContext.getMethod())) {
+					arguments.body(extractBodyArguments(requestContext));
+				}
+				arguments.remainPathSegments((variable) -> getRemainingPathSegments(pathParameters, variable));
+			});
+		}
+
+		private String[] getRemainingPathSegments(Map<String, Object> pathParameters, String variable) {
+			return tokenizePathSegments((String) pathParameters.get(variable));
+		}
+
 		@SuppressWarnings("unchecked")
 		private Map<String, Object> extractBodyArguments(ContainerRequestContext data) {
 			Map<String, Object> entity = ((ContainerRequest) data).readEntity(Map.class);
 			return (entity != null) ? entity : Collections.emptyMap();
-		}
-
-		private Map<String, Object> extractPathParameters(ContainerRequestContext requestContext) {
-			Map<String, Object> pathParameters = extract(requestContext.getUriInfo().getPathParameters());
-			String matchAllRemainingPathSegmentsVariable = this.operation.getRequestPredicate()
-					.getMatchAllRemainingPathSegmentsVariable();
-			if (matchAllRemainingPathSegmentsVariable != null) {
-				String remainingPathSegments = (String) pathParameters.get(matchAllRemainingPathSegmentsVariable);
-				pathParameters.put(matchAllRemainingPathSegmentsVariable, tokenizePathSegments(remainingPathSegments));
-			}
-			return pathParameters;
 		}
 
 		private String[] tokenizePathSegments(String path) {
