@@ -107,7 +107,7 @@ public class HeapDumpWebEndpoint {
 
 	private File createTempFile(boolean live) throws IOException {
 		String date = DateTimeFormatter.ofPattern("yyyy-MM-dd-HH-mm").format(LocalDateTime.now());
-		File file = File.createTempFile("heapdump" + date + (live ? "-live" : ""), ".hprof");
+		File file = Files.createTempFile("heapdump" + date + (live ? "-live" : ""), ".hprof").toFile();
 		file.delete();
 		return file;
 	}
